@@ -22,9 +22,9 @@ keywords = ["."]
 [[rules.allowlists]]
 regexTarget = "match"
 regexes = [
-  '''^(127\.0\.0\.1|0\.0\.0\.0|255\.255\.255\.255)$''',
-  # Documentation ranges (RFC 5737)
-  '''^(192\.0\.2|198\.51\.100|203\.0\.113)\.\d+$''',
+    '''^(127\.0\.0\.1|0\.0\.0\.0|255\.255\.255\.255)$''',
+    # Documentation ranges (RFC 5737)
+    '''^(192\.0\.2|198\.51\.100|203\.0\.113)\.\d+$''',
 ]
 
 [[rules]]
@@ -34,9 +34,7 @@ regex = '''\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b'''
 keywords = ["@"]
 [[rules.allowlists]]
 regexTarget = "match"
-regexes = [
-  '''@(example\.(com|org|net)|users\.noreply\.github\.com|noreply\.github\.com)$''',
-]
+regexes = ['''@(example\.(com|org|net)|users\.noreply\.github\.com|noreply\.github\.com)$''']
 
 [allowlist]
 description = "Files that legitimately contain licence text or lock data"
