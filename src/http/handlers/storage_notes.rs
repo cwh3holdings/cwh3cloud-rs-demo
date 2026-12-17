@@ -26,7 +26,7 @@ pub async fn store() -> laravel::Result<Redirect> {
 
     let existing = tokio::fs::read_to_string(&path).await.unwrap_or_default();
     let mut lines: Vec<String> = existing.lines().map(str::to_owned).collect();
-    lines.push(format!("Written at {}", laravel::now()));
+    lines.push(format!("Written at {}", laravel::now().format("%Y-%m-%d %H:%M:%S %Z")));
     let start = lines.len().saturating_sub(KEEP_LINES);
     let mut contents = lines[start..].join("\n");
     contents.push('\n');
