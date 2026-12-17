@@ -71,3 +71,20 @@ async fn pruning_deletes_only_rows_older_than_a_week(app: Application) -> larave
 
     Ok(())
 }
+
+#[laravel::test]
+async fn the_storage_button_writes_a_readable_time(app: Application) {
+    app.post("/demo/storage-notes").from("/").await.assert_redirect_back();
+
+    let summary = app::http::handlers::storage_notes::summary().await;
+    let line = summary.last_line.expect("the button writes a line");
+    let time = line
+        .strip_prefix("Written at ")
+        .expect("the line starts with Written at");
+    assert_eq!(
+        time.len(),
+        "2026-12-17 23:04:25 UTC".len(),
+        "unexpected time format: {time}"
+    );
+    assert!(time.ends_with(" UTC"), "unexpected time format: {time}");
+}
