@@ -22,6 +22,8 @@ pub fn configure() -> ApplicationBuilder {
                 .health("/up");
         })
         .with_middleware(|middleware, _| {
+            // Caddy runs on the same server and forwards each request over loopback.
+            middleware.trust_proxies(["127.0.0.1/32", "::1/128"]);
             middleware.web(|web| {
                 web.append(inertia::middleware(HandleInertiaRequests))
                     .append(example_middleware);
