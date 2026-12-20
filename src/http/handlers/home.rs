@@ -3,7 +3,7 @@ use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use crate::http::handlers::storage_notes;
+use crate::http::handlers::{bucket_notes, storage_notes};
 use crate::models::{DemoEvent, DemoEventKind};
 
 /// What `build.json` in the live Release says about its Build.
@@ -27,6 +27,7 @@ pub async fn show(request: Request) -> laravel::Result<Page> {
     let jobs_waiting: u64 = db::table("jobs").count().await?;
     let jobs_failed: u64 = db::table("failed_jobs").count().await?;
     let storage = storage_notes::summary().await;
+    let bucket = bucket_notes::summary().await;
 
     Ok(inertia::render(
         "Demo",
@@ -45,6 +46,7 @@ pub async fn show(request: Request) -> laravel::Result<Page> {
             jobs_waiting,
             jobs_failed,
             storage,
+            bucket,
         },
     ))
 }

@@ -1,3 +1,4 @@
+pub mod bucket_notes;
 pub mod demo_jobs;
 pub mod failures;
 pub mod home;

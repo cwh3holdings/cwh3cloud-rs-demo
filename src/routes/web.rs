@@ -2,7 +2,7 @@ use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 use laravel::rate_limit::Limit;
 
-use crate::http::handlers::{demo_jobs, failures, home, log_entries, storage_notes, visits};
+use crate::http::handlers::{bucket_notes, demo_jobs, failures, home, log_entries, storage_notes, visits};
 
 pub fn routes(route: &mut Router) {
     route.get("/", home::show);
@@ -18,6 +18,7 @@ pub fn routes(route: &mut Router) {
             route.post("/jobs", demo_jobs::store);
             route.post("/jobs/failing", demo_jobs::store_failing);
             route.post("/storage-notes", storage_notes::store);
+            route.post("/bucket-notes", bucket_notes::store);
             route.post("/failures", failures::store);
         });
 
