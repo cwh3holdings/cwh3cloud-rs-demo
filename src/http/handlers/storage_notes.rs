@@ -17,7 +17,8 @@ fn notes_path() -> PathBuf {
     laravel::config().app.storage_path("app/demo/notes.txt")
 }
 
-/// Adds a line with the time to a file under `storage`, which lasts between Deployments.
+/// Adds a line with the time to a file under `storage` on the Shared Server, which lasts between
+/// Deployments but not a rebuilt server. The Storage Service's S3 bucket is `bucket_notes`.
 pub async fn store() -> laravel::Result<Redirect> {
     let path = notes_path();
     if let Some(folder) = path.parent() {

@@ -16,6 +16,13 @@ interface Props {
     jobs_waiting: number;
     jobs_failed: number;
     storage: { lines: number; last_line: string | null };
+    bucket: {
+        is_set_up: boolean;
+        bucket: string | null;
+        lines: number;
+        last_line: string | null;
+        problem: string | null;
+    };
 }
 
 interface Shared {
@@ -132,10 +139,45 @@ export default function Demo(props: Props) {
                             <p>Runs every minute once the scheduler is on. Rows older than a week are pruned daily.</p>
                         </Card>
 
-                        <Card title="Storage folder" actions={<Button url="/demo/storage-notes">Write a line</Button>}>
+                        <Card
+                            title="Storage Service (S3)"
+                            actions={
+                                props.bucket.is_set_up ? (
+                                    <Button url="/demo/bucket-notes">Write a line</Button>
+                                ) : undefined
+                            }
+                        >
+                            {props.bucket.is_set_up ? (
+                                <>
+                                    <p>Bucket: {props.bucket.bucket ?? 'unknown'}</p>
+                                    {props.bucket.problem ? (
+                                        <p className="text-red-700 dark:text-red-300">{props.bucket.problem}</p>
+                                    ) : (
+                                        <>
+                                            <p>Lines in the file: {props.bucket.lines}</p>
+                                            <p>Last line: {props.bucket.last_line ?? 'None yet'}</p>
+                                        </>
+                                    )}
+                                    <p>
+                                        This file lives in the Site's own S3 bucket, so it survives the Shared Server
+                                        being rebuilt.
+                                    </p>
+                                </>
+                            ) : (
+                                <>
+                                    <p>Not set up.</p>
+                                    <p>Set up Storage on the Site's Storage page in the Console, then reload.</p>
+                                </>
+                            )}
+                        </Card>
+
+                        <Card title="Local folder" actions={<Button url="/demo/storage-notes">Write a line</Button>}>
                             <p>Lines in the file: {props.storage.lines}</p>
                             <p>Last line: {props.storage.last_line ?? 'None yet'}</p>
-                            <p>The file should still be here after the next Deployment.</p>
+                            <p>
+                                A file in the Site's folder on the Shared Server. It stays between Deployments, but is
+                                lost if the server is rebuilt. This isn't the Storage Service.
+                            </p>
                         </Card>
 
                         <Card

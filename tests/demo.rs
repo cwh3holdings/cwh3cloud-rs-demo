@@ -88,3 +88,31 @@ async fn the_storage_button_writes_a_readable_time(app: Application) {
     );
     assert!(time.ends_with(" UTC"), "unexpected time format: {time}");
 }
+
+fn app_with_storage() -> Application {
+    app::testing::configure()
+        .with_envs([("FILESYSTEM_DISK", "s3"), ("AWS_BUCKET", "demo-bucket")])
+        .create()
+}
+
+#[laravel::test]
+async fn the_bucket_card_says_storage_is_not_set_up(app: Application) {
+    app.get("/").await.assert_inertia().equals("bucket.is_set_up", false);
+    app.post("/demo/bucket-notes").from("/").await.assert_redirect_back();
+}
+
+#[laravel::test(app = app_with_storage)]
+async fn the_bucket_button_writes_to_the_s3_disk(app: Application) -> laravel::Result<()> {
+    let disk = laravel::storage::fake("s3")?;
+
+    app.post("/demo/bucket-notes").from("/").await.assert_redirect_back();
+
+    disk.assert_exists("demo/notes.txt").await;
+    let summary = app::http::handlers::bucket_notes::summary().await;
+    assert!(summary.is_set_up);
+    assert_eq!(summary.bucket.as_deref(), Some("demo-bucket"));
+    assert_eq!(summary.lines, 1);
+    assert!(summary.problem.is_none());
+
+    Ok(())
+}
