@@ -1,4 +1,5 @@
 mod inspire;
+mod invite_user;
 
 use laravel::prelude::*;
 use laravel::schedule::{self, Schedule};
