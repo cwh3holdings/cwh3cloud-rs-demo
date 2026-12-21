@@ -2,6 +2,7 @@ import { Head, router, usePage } from '@inertiajs/react';
 import { useState, type ReactNode } from 'react';
 
 interface Props {
+    signed_in_as: string | null;
     build: { commit: string | null; built_at: string | null } | null;
     environment: string;
     debug: boolean;
@@ -86,6 +87,12 @@ export default function Demo(props: Props) {
                             A Laravel Rust app that tries each part of CWH3 Cloud. Press a button, then look at the Site
                             in the Console.
                         </p>
+                        {props.signed_in_as && (
+                            <div className="flex flex-wrap items-center gap-3 pt-2 text-sm">
+                                <span>Signed in as {props.signed_in_as}</span>
+                                <Button url="/logout">Sign out</Button>
+                            </div>
+                        )}
                     </header>
 
                     {status && (

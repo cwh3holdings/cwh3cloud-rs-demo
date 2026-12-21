@@ -1,13 +1,38 @@
+use laravel::auth::{Authenticate, RedirectIfAuthenticated};
 use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 use laravel::rate_limit::Limit;
+use serde_json::json;
 
-use crate::http::handlers::{bucket_notes, demo_jobs, failures, home, log_entries, storage_notes, visits};
+use crate::http::handlers::{
+    bucket_notes, demo_jobs, failures, home, log_entries, passwords, sessions, storage_notes, visits,
+};
 
 pub fn routes(route: &mut Router) {
-    route.get("/", home::show);
+    // The whole demo needs a sign-in. To open it to everyone, remove only this middleware...
+    route.middleware(Authenticate).group(demo);
 
-    // The demo is public, so every button is limited per visitor and for everyone together.
+    route.middleware(RedirectIfAuthenticated).group(|route| {
+        route.get("/login", sessions::create);
+        route
+            .post("/login", sessions::store)
+            .middleware(Throttle::per_minute(10).bucket("login"));
+    });
+    route.post("/logout", sessions::destroy);
+
+    route.get("/set-password", passwords::edit);
+    route
+        .post("/set-password", passwords::update)
+        .middleware(Throttle::per_minute(10).bucket("set-password"));
+
+    route.fallback(async || laravel::abort(404));
+}
+
+fn demo(route: &mut Router) {
+    route.get("/", home::show);
+    route.get("/api/version", async || Json(json!({ "laravel": laravel::VERSION })));
+
+    // Every button is limited per account and for everyone together.
     route
         .prefix("/demo")
         .middleware(Throttle::per_minute(10).and(Limit::per_hour(100)))
@@ -21,6 +46,4 @@ pub fn routes(route: &mut Router) {
             route.post("/bucket-notes", bucket_notes::store);
             route.post("/failures", failures::store);
         });
-
-    route.fallback(async || laravel::abort(404));
 }

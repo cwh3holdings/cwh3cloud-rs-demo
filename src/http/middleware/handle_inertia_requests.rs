@@ -11,6 +11,11 @@ impl inertia::Middleware for HandleInertiaRequests {
         })
     }
 
+    // After a sign-out, the back button can't bring back pages from before it...
+    fn configure(&self, config: inertia::Config) -> inertia::Config {
+        config.encrypt_history(true)
+    }
+
     fn error_page(&self) -> Option<&str> {
         Some("Error")
     }

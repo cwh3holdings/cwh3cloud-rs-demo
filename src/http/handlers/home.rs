@@ -1,10 +1,11 @@
+use laravel::auth::Auth;
 use laravel::db;
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::http::handlers::{bucket_notes, storage_notes};
-use crate::models::{DemoEvent, DemoEventKind};
+use crate::models::{DemoEvent, DemoEventKind, User};
 
 /// What `build.json` in the live Release says about its Build.
 #[derive(Default, Deserialize, Serialize)]
@@ -14,9 +15,10 @@ struct BuildInfo {
 }
 
 /// Shows the demo page with what each feature has done so far.
-pub async fn show(request: Request) -> laravel::Result<Page> {
+pub async fn show(auth: Auth<User>, request: Request) -> laravel::Result<Page> {
     let app = &laravel::config().app;
 
+    let signed_in_as = auth.user().await?.map(|user| user.email);
     let build = read_build_info().await;
     let visits = DemoEvent::count_of(DemoEventKind::Visit).await?;
     let last_visit_at = latest_at(DemoEventKind::Visit).await?;
@@ -32,6 +34,7 @@ pub async fn show(request: Request) -> laravel::Result<Page> {
     Ok(inertia::render(
         "Demo",
         props! {
+            signed_in_as,
             build,
             environment => app.env.to_string(),
             debug => app.debug,
