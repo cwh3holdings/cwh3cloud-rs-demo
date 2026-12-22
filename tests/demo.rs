@@ -77,16 +77,62 @@ async fn the_log_button_comes_back_to_the_page(app: Application) -> laravel::Res
 }
 
 #[laravel::test]
-async fn the_scheduler_records_each_run(app: Application) -> laravel::Result<()> {
+async fn the_page_says_the_scheduler_is_running_after_a_recent_run(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
     app::console::record_heartbeat().await?;
+
+    // One late or missed run isn't reported as stopped.
+    app.travel(110.seconds());
 
     app.assert_database_count("demo_events", 1).await;
     app.get("/")
         .acting_as(&user)
         .await
         .assert_inertia()
-        .equals("heartbeats", 1);
+        .equals("scheduler.state", "running")
+        .equals("scheduler.runs", 1);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_page_says_the_scheduler_stopped_when_runs_are_missing(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    app.freeze_second();
+    let last_run_at = laravel::now().timestamp();
+    app::console::record_heartbeat().await?;
+
+    app.travel(3.minutes());
+
+    app.get("/")
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("scheduler.state", "stopped")
+        .equals("scheduler.last_run_at", last_run_at.to_string())
+        .equals("scheduler.seconds_since_last_run", 180);
+
+    app::console::record_heartbeat().await?;
+    app.get("/")
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("scheduler.state", "running");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_page_says_the_scheduler_never_ran(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+
+    app.get("/")
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("scheduler.state", "never_run")
+        .equals("scheduler.runs", 0)
+        .equals("scheduler.last_run_at", ());
 
     Ok(())
 }
