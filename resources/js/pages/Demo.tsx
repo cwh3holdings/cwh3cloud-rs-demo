@@ -8,6 +8,15 @@ interface Scheduler {
     seconds_since_last_run: number | null;
 }
 
+interface Queue {
+    state: 'running' | 'waiting' | 'stopped' | 'idle';
+    waiting: number;
+    failed: number;
+    finished: number;
+    last_finished_at: string | null;
+    seconds_waiting: number | null;
+}
+
 interface Props {
     signed_in_as: string | null;
     build: { commit: string | null; built_at: string | null } | null;
@@ -18,10 +27,7 @@ interface Props {
     visits: number;
     last_visit_at: string | null;
     scheduler: Scheduler;
-    jobs_succeeded: number;
-    last_job_at: string | null;
-    jobs_waiting: number;
-    jobs_failed: number;
+    queue: Queue;
     storage: { lines: number; last_line: string | null };
     bucket: {
         is_set_up: boolean;
@@ -42,7 +48,7 @@ function when(value: string | null): string {
     return value ? new Date(value).toLocaleString() : 'Not yet';
 }
 
-function ago(seconds: number): string {
+function duration(seconds: number): string {
     const [size, unit] =
         seconds < 60
             ? [1, 'second']
@@ -53,7 +59,70 @@ function ago(seconds: number): string {
                 : [86400, 'day'];
     const count = Math.floor(seconds / size);
 
-    return `${count} ${unit}${count === 1 ? '' : 's'} ago`;
+    return `${count} ${unit}${count === 1 ? '' : 's'}`;
+}
+
+function StateLabel({ tone, children }: { tone: 'good' | 'bad' | 'neutral'; children: ReactNode }) {
+    const colors = {
+        good: 'bg-[#dbf5e7] text-[#14532d] dark:bg-[#14532d] dark:text-[#dbf5e7]',
+        bad: 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-200',
+        neutral: 'bg-gray-100 text-gray-800 dark:bg-gray-800 dark:text-gray-200',
+    }[tone];
+
+    return (
+        <p role="status" className={`self-start rounded-md px-2 py-1 font-medium ${colors}`}>
+            {children}
+        </p>
+    );
+}
+
+function QueueCard({ queue }: { queue: Queue }) {
+    const { tone, label, hint } = {
+        running: {
+            tone: 'good' as const,
+            label: 'Running',
+            hint: 'A worker ran a job in the last 2 minutes.',
+        },
+        waiting: {
+            tone: 'neutral' as const,
+            label: 'Waiting for a worker',
+            hint: 'If nothing picks the job up, this card says so within about 2 minutes.',
+        },
+        stopped: {
+            tone: 'bad' as const,
+            label: 'Not running',
+            hint: "Nothing is picking up jobs. Check that the Queue is on for this Site in the Console. This page only sees the jobs, so it can't tell whether it was turned off or is failing.",
+        },
+        idle: {
+            tone: 'neutral' as const,
+            label: 'No jobs to run',
+            hint: "With nothing waiting, this page can't tell whether the Queue is on. Queue a job to find out.",
+        },
+    }[queue.state];
+
+    return (
+        <Card
+            title="Queue"
+            actions={
+                <>
+                    <Button url="/demo/jobs">Queue a job</Button>
+                    <Button url="/demo/jobs/failing" danger>
+                        Queue a failing job
+                    </Button>
+                </>
+            }
+        >
+            <StateLabel tone={tone}>{label}</StateLabel>
+            <p>
+                Waiting: {queue.waiting}
+                {queue.seconds_waiting !== null && ` (the oldest for ${duration(queue.seconds_waiting)})`}
+            </p>
+            <p>Jobs finished: {queue.finished}</p>
+            <p>Last finished: {when(queue.last_finished_at)}</p>
+            <p>Failed: {queue.failed}</p>
+            <p>{hint}</p>
+        </Card>
+    );
 }
 
 function SchedulerCard({ scheduler }: { scheduler: Scheduler }) {
@@ -62,19 +131,10 @@ function SchedulerCard({ scheduler }: { scheduler: Scheduler }) {
 
     return (
         <Card title="Scheduler">
-            <p
-                role="status"
-                className={`self-start rounded-md px-2 py-1 font-medium ${
-                    running
-                        ? 'bg-[#dbf5e7] text-[#14532d] dark:bg-[#14532d] dark:text-[#dbf5e7]'
-                        : 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-200'
-                }`}
-            >
-                {headline}
-            </p>
+            <StateLabel tone={running ? 'good' : 'bad'}>{headline}</StateLabel>
             <p>
                 Last run: {when(scheduler.last_run_at)}
-                {scheduler.seconds_since_last_run !== null && ` (${ago(scheduler.seconds_since_last_run)})`}
+                {scheduler.seconds_since_last_run !== null && ` (${duration(scheduler.seconds_since_last_run)} ago)`}
             </p>
             <p>Runs recorded: {scheduler.runs}</p>
             {running ? (
@@ -126,8 +186,8 @@ function Button({ url, children, danger }: { url: string; children: ReactNode; d
 
 export default function Demo(props: Props) {
     const { name, status } = usePage<Shared>().props;
-    // An open page would otherwise keep saying "Running" after the scheduler stops.
-    usePoll(30_000, { only: ['scheduler'] });
+    // An open page would otherwise keep saying "Running" after the scheduler or queue stops.
+    usePoll(15_000, { only: ['scheduler', 'queue'] });
     const commit = props.build?.commit?.slice(0, 12);
 
     return (
@@ -178,22 +238,7 @@ export default function Demo(props: Props) {
                             <p>Last added: {when(props.last_visit_at)}</p>
                         </Card>
 
-                        <Card
-                            title="Queue"
-                            actions={
-                                <>
-                                    <Button url="/demo/jobs">Queue a job</Button>
-                                    <Button url="/demo/jobs/failing" danger>
-                                        Queue a failing job
-                                    </Button>
-                                </>
-                            }
-                        >
-                            <p>Jobs finished: {props.jobs_succeeded}</p>
-                            <p>Last finished: {when(props.last_job_at)}</p>
-                            <p>Waiting: {props.jobs_waiting}</p>
-                            <p>Failed: {props.jobs_failed}</p>
-                        </Card>
+                        <QueueCard queue={props.queue} />
 
                         <SchedulerCard scheduler={props.scheduler} />
 

@@ -1,11 +1,10 @@
 use laravel::auth::Auth;
-use laravel::db;
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::http::handlers::{bucket_notes, storage_notes};
+use crate::http::handlers::{bucket_notes, demo_jobs, storage_notes};
 use crate::models::{DemoEvent, DemoEventKind, User};
 
 /// What `build.json` in the live Release says about its Build.
@@ -46,10 +45,7 @@ pub async fn show(auth: Auth<User>, request: Request) -> laravel::Result<Page> {
     let visits = DemoEvent::count_of(DemoEventKind::Visit).await?;
     let last_visit_at = latest_at(DemoEventKind::Visit).await?;
     let scheduler = scheduler_summary().await?;
-    let jobs_succeeded = DemoEvent::count_of(DemoEventKind::JobSucceeded).await?;
-    let last_job_at = latest_at(DemoEventKind::JobSucceeded).await?;
-    let jobs_waiting: u64 = db::table("jobs").count().await?;
-    let jobs_failed: u64 = db::table("failed_jobs").count().await?;
+    let queue = demo_jobs::summary().await?;
     let storage = storage_notes::summary().await;
 
     Ok(inertia::render(
@@ -64,12 +60,9 @@ pub async fn show(auth: Auth<User>, request: Request) -> laravel::Result<Page> {
             visits,
             last_visit_at,
             scheduler,
-            jobs_succeeded,
-            last_job_at,
-            jobs_waiting,
-            jobs_failed,
+            queue,
             storage,
-            // Lazy, so the page's scheduler check doesn't read the S3 bucket each time.
+            // Lazy, so the page's regular checks don't read the S3 bucket each time.
             bucket => inertia::lazy(async || bucket_notes::summary().await),
         },
     ))
