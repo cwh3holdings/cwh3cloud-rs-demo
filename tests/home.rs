@@ -11,8 +11,8 @@ async fn the_home_page_shows_the_demo(app: Application) -> laravel::Result<()> {
         .assert_inertia()
         .component("Demo")
         .equals("visits", 0)
-        .equals("jobs_waiting", 0)
-        .equals("jobs_failed", 0)
+        .equals("queue.waiting", 0)
+        .equals("queue.failed", 0)
         .has("storage.lines");
 
     Ok(())

@@ -3,6 +3,7 @@ use app::models::User;
 use laravel::db;
 use laravel::queue;
 use laravel::testing::prelude::*;
+use laravel::time::Timestamp;
 
 #[laravel::test]
 async fn adding_a_row_saves_it_and_shows_it(app: Application) -> laravel::Result<()> {
@@ -54,6 +55,85 @@ async fn the_failing_demo_job_fails(app: Application) {
     app.job(DemoJob { should_fail: true }).await.assert_failed();
 
     app.assert_database_count("demo_events", 0).await;
+}
+
+/// Adds a job to the table the way the queue does, held by a worker if `reserved_at` is set.
+async fn add_job(available_at: Timestamp, reserved_at: Option<Timestamp>) -> laravel::Result<()> {
+    db::table("jobs")
+        .insert(db::values! {
+            queue: "default",
+            payload: "{}",
+            attempts: 0,
+            reserved_at: reserved_at,
+            available_at: available_at,
+            created_at: available_at,
+        })
+        .await?;
+
+    Ok(())
+}
+
+async fn assert_queue_state(app: &Application, user: &User, state: &str) {
+    app.get("/")
+        .acting_as(user)
+        .await
+        .assert_inertia()
+        .equals("queue.state", state);
+}
+
+#[laravel::test]
+async fn the_page_says_the_queue_stopped_when_a_due_job_is_left_waiting(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    app.freeze_second();
+    assert_queue_state(&app, &user, "idle").await;
+
+    add_job(laravel::now().timestamp(), None).await?;
+    app.travel(60.seconds());
+    assert_queue_state(&app, &user, "waiting").await;
+
+    app.travel(60.seconds());
+    app.get("/")
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("queue.state", "stopped")
+        .equals("queue.waiting", 1)
+        .equals("queue.seconds_waiting", 120);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_busy_or_delayed_queue_isnt_reported_as_stopped(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    app.freeze_second();
+    let now = laravel::now().timestamp();
+
+    add_job(now.plus(1.hour()), None).await?;
+    assert_queue_state(&app, &user, "idle").await;
+
+    // A long backlog, while a worker holds one job.
+    add_job(now.minus(10.minutes()), None).await?;
+    add_job(now.minus(10.minutes()), Some(now)).await?;
+    assert_queue_state(&app, &user, "running").await;
+
+    // The worker went away without finishing its job.
+    app.travel(3.minutes());
+    assert_queue_state(&app, &user, "stopped").await;
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_page_says_the_queue_is_running_after_a_job_ends(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    app.job(DemoJob { should_fail: false }).await.assert_succeeded();
+    assert_queue_state(&app, &user, "running").await;
+
+    app.travel(5.minutes());
+    assert_queue_state(&app, &user, "idle").await;
+
+    Ok(())
 }
 
 #[laravel::test]
