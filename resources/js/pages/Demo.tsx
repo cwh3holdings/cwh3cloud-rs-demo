@@ -1,5 +1,12 @@
-import { Head, router, usePage } from '@inertiajs/react';
+import { Head, router, usePage, usePoll } from '@inertiajs/react';
 import { useState, type ReactNode } from 'react';
+
+interface Scheduler {
+    state: 'running' | 'stopped' | 'never_run';
+    runs: number;
+    last_run_at: string | null;
+    seconds_since_last_run: number | null;
+}
 
 interface Props {
     signed_in_as: string | null;
@@ -10,8 +17,7 @@ interface Props {
     host: string | null;
     visits: number;
     last_visit_at: string | null;
-    heartbeats: number;
-    last_heartbeat_at: string | null;
+    scheduler: Scheduler;
     jobs_succeeded: number;
     last_job_at: string | null;
     jobs_waiting: number;
@@ -34,6 +40,53 @@ interface Shared {
 
 function when(value: string | null): string {
     return value ? new Date(value).toLocaleString() : 'Not yet';
+}
+
+function ago(seconds: number): string {
+    const [size, unit] =
+        seconds < 60
+            ? [1, 'second']
+            : seconds < 3600
+              ? [60, 'minute']
+              : seconds < 86400
+                ? [3600, 'hour']
+                : [86400, 'day'];
+    const count = Math.floor(seconds / size);
+
+    return `${count} ${unit}${count === 1 ? '' : 's'} ago`;
+}
+
+function SchedulerCard({ scheduler }: { scheduler: Scheduler }) {
+    const running = scheduler.state === 'running';
+    const headline = { running: 'Running', stopped: 'Not running', never_run: 'No runs recorded yet' }[scheduler.state];
+
+    return (
+        <Card title="Scheduler">
+            <p
+                role="status"
+                className={`self-start rounded-md px-2 py-1 font-medium ${
+                    running
+                        ? 'bg-[#dbf5e7] text-[#14532d] dark:bg-[#14532d] dark:text-[#dbf5e7]'
+                        : 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-200'
+                }`}
+            >
+                {headline}
+            </p>
+            <p>
+                Last run: {when(scheduler.last_run_at)}
+                {scheduler.seconds_since_last_run !== null && ` (${ago(scheduler.seconds_since_last_run)})`}
+            </p>
+            <p>Runs recorded: {scheduler.runs}</p>
+            {running ? (
+                <p>It runs every minute. If the runs stop, this card says so within about 3 minutes.</p>
+            ) : (
+                <p>
+                    It should run every minute. Check that the Scheduler is on for this Site in the Console. This page
+                    only sees the runs, so it can't tell whether it was turned off or is failing.
+                </p>
+            )}
+        </Card>
+    );
 }
 
 function Card({ title, children, actions }: { title: string; children: ReactNode; actions?: ReactNode }) {
@@ -73,6 +126,8 @@ function Button({ url, children, danger }: { url: string; children: ReactNode; d
 
 export default function Demo(props: Props) {
     const { name, status } = usePage<Shared>().props;
+    // An open page would otherwise keep saying "Running" after the scheduler stops.
+    usePoll(30_000, { only: ['scheduler'] });
     const commit = props.build?.commit?.slice(0, 12);
 
     return (
@@ -140,11 +195,7 @@ export default function Demo(props: Props) {
                             <p>Failed: {props.jobs_failed}</p>
                         </Card>
 
-                        <Card title="Scheduler">
-                            <p>Runs recorded: {props.heartbeats}</p>
-                            <p>Last run: {when(props.last_heartbeat_at)}</p>
-                            <p>Runs every minute once the scheduler is on. Rows older than a week are pruned daily.</p>
-                        </Card>
+                        <SchedulerCard scheduler={props.scheduler} />
 
                         <Card
                             title="Storage Service (S3)"
