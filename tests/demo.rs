@@ -542,3 +542,31 @@ async fn only_signed_in_people_can_listen_to_live_updates(app: Application) -> l
 
     Ok(())
 }
+
+#[laravel::test]
+async fn pressing_a_button_too_often_says_so_without_leaving_the_page(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+
+    for _ in 0..10 {
+        app.post("/demo/visits")
+            .acting_as(&user)
+            .from("/")
+            .await
+            .assert_redirect_back();
+    }
+
+    app.post("/demo/visits")
+        .acting_as(&user)
+        .from("/")
+        .header("X-Inertia", "true")
+        .await
+        .assert_redirect_back()
+        .assert_session_has(
+            "status",
+            "That was a lot of button presses. Wait a minute, then try again.",
+        );
+    app.post("/demo/visits").acting_as(&user).await.assert_status(429);
+    app.assert_database_count("demo_events", 10).await;
+
+    Ok(())
+}
