@@ -15,6 +15,8 @@ pub enum DemoEventKind {
     JobSucceeded,
     /// Amazon SES accepted an email from the demo page.
     EmailSent,
+    /// Amazon SES refused an email because the AWS account is still in its sandbox.
+    EmailRefusedBySandbox,
 }
 
 #[model]
