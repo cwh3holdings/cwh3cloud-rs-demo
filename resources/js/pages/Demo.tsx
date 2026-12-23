@@ -64,6 +64,9 @@ interface Props {
     realtime: Realtime;
 }
 
+/** For the regular checks: one that fails, such as during a Deployment, is made good by the next. */
+const IGNORE_FAILURES = { onHttpException: () => false, onNetworkError: () => false };
+
 interface Shared {
     name: string;
     status: string | null;
@@ -129,14 +132,11 @@ function QueueCard({ queue }: { queue: Queue }) {
     return (
         <Card
             title="Queue"
-            actions={
-                <>
-                    <Button url="/demo/jobs">Queue a job</Button>
-                    <Button url="/demo/jobs/failing" danger>
-                        Queue a failing job
-                    </Button>
-                </>
-            }
+            actions={[
+                { label: 'Queue a job', url: '/demo/jobs' },
+                { label: 'Queue a failing job', url: '/demo/jobs/failing', danger: true },
+            ]}
+            updates={['queue']}
         >
             <StateLabel tone={tone}>{label}</StateLabel>
             <p>
@@ -205,7 +205,8 @@ function CdnCard({ cdn }: { cdn: Cdn }) {
     return (
         <Card
             title="CDN Service (CloudFront)"
-            actions={cdn.is_set_up ? <Button url="/demo/cdn-pictures">Publish a new picture</Button> : undefined}
+            actions={cdn.is_set_up ? [{ label: 'Publish a new picture', url: '/demo/cdn-pictures' }] : []}
+            updates={['cdn']}
         >
             {cdn.is_set_up ? (
                 <>
@@ -226,8 +227,8 @@ function CdnCard({ cdn }: { cdn: Cdn }) {
                 <>
                     <p>Not set up.</p>
                     <p>
-                        Set up the CDN on the Site's CDN page in the Console, then reload. It needs Storage to be set up
-                        first.
+                        Set up the CDN on the Site's CDN page in the Console, and this card changes by itself. It needs
+                        Storage to be set up first.
                     </p>
                 </>
             )}
@@ -239,7 +240,8 @@ function EmailCard({ email, to }: { email: Email; to: string | null }) {
     return (
         <Card
             title="Email Service (SES)"
-            actions={email.is_set_up ? <Button url="/demo/emails">Email me</Button> : undefined}
+            actions={email.is_set_up ? [{ label: 'Email me', url: '/demo/emails' }] : []}
+            updates={['email']}
         >
             {email.is_set_up ? (
                 <>
@@ -275,7 +277,7 @@ function EmailCard({ email, to }: { email: Email; to: string | null }) {
             ) : (
                 <>
                     <p>Not set up.</p>
-                    <p>Set up Email on the Site's Email page in the Console, then reload.</p>
+                    <p>Set up Email on the Site's Email page in the Console, and this card changes by itself.</p>
                 </>
             )}
         </Card>
@@ -367,59 +369,133 @@ function RealtimeCard({ realtime }: { realtime: Realtime }) {
     return (
         <Card
             title="Realtime Service (Reverb)"
-            actions={realtime.is_set_up ? <Button url="/demo/live-updates">Send a live update</Button> : undefined}
+            actions={realtime.is_set_up ? [{ label: 'Send a live update', url: '/demo/live-updates' }] : []}
         >
             {realtime.key && realtime.endpoint ? (
                 <LiveUpdates appKey={realtime.key} endpoint={realtime.endpoint} />
             ) : (
                 <>
                     <p>Not set up.</p>
-                    <p>Turn on Realtime on the Site's Realtime page in the Console, then reload.</p>
+                    <p>Turn on Realtime on the Site's Realtime page in the Console, and this card changes by itself.</p>
                 </>
             )}
         </Card>
     );
 }
 
-function Card({ title, children, actions }: { title: string; children: ReactNode; actions?: ReactNode }) {
+interface Action {
+    label: string;
+    url: string;
+    danger?: boolean;
+    /** Shows the whole page the server answers with, for the buttons that are about that page. */
+    opensPage?: boolean;
+}
+
+/** `updates` names the props that the card's buttons change, so pressing one leaves the other cards alone. */
+function Card({
+    title,
+    children,
+    actions = [],
+    updates = [],
+}: {
+    title: string;
+    children: ReactNode;
+    actions?: Action[];
+    updates?: string[];
+}) {
+    const [notice, setNotice] = useState<string | null>(null);
+
     return (
         <section className="flex flex-col gap-3 rounded-lg border border-[#19140035] p-5 dark:border-[#3E3E3A]">
             <h2 className="text-lg font-medium">{title}</h2>
             <div className="flex flex-col gap-1 text-sm text-[#706f6c] dark:text-[#A1A09A]">{children}</div>
-            {actions && <div className="mt-auto flex flex-wrap gap-2 pt-2">{actions}</div>}
+            {actions.length > 0 && (
+                <div className="mt-auto flex flex-col gap-3 pt-2">
+                    <div className="flex flex-wrap gap-2">
+                        {actions.map((action) => (
+                            <Button key={action.url} action={action} updates={updates} onNotice={setNotice} />
+                        ))}
+                    </div>
+                    <p role="status" className="min-h-10 text-sm">
+                        {notice}
+                    </p>
+                </div>
+            )}
         </section>
     );
 }
 
-function Button({ url, children, danger }: { url: string; children: ReactNode; danger?: boolean }) {
+function Button({
+    action,
+    updates = [],
+    onNotice,
+}: {
+    action: Action;
+    updates?: string[];
+    onNotice?: (notice: string) => void;
+}) {
     const [busy, setBusy] = useState(false);
+    const press = () => {
+        const failed = () => {
+            onNotice?.("The Site didn't answer. Try again in a moment.");
+            return false;
+        };
+
+        router.post(
+            action.url,
+            {},
+            {
+                preserveScroll: true,
+                onStart: () => setBusy(true),
+                onFinish: () => setBusy(false),
+                // A regular check that runs at the same moment can use up the message.
+                onSuccess: (page) => onNotice?.((page.props as unknown as Shared).status ?? 'Done.'),
+                ...(!action.opensPage && {
+                    async: true,
+                    showProgress: false,
+                    only: [...updates, 'status'],
+                    onHttpException: failed,
+                    onNetworkError: failed,
+                }),
+            },
+        );
+    };
 
     return (
         <button
             type="button"
             disabled={busy}
-            onClick={() =>
-                router.post(
-                    url,
-                    {},
-                    { preserveScroll: true, onStart: () => setBusy(true), onFinish: () => setBusy(false) },
-                )
-            }
+            onClick={press}
             className={`rounded-md border px-3 py-1.5 text-sm font-medium disabled:opacity-50 ${
-                danger
+                action.danger
                     ? 'border-red-600 text-red-700 dark:border-red-400 dark:text-red-300'
                     : 'border-[#19140035] dark:border-[#3E3E3A]'
             }`}
         >
-            {children}
+            {action.label}
         </button>
     );
 }
 
 export default function Demo(props: Props) {
     const { name, status } = usePage<Shared>().props;
-    // An open page would otherwise keep saying "Running" after the scheduler or queue stops.
-    usePoll(15_000, { only: ['scheduler', 'queue'] });
+    // Each card shows what its own buttons said, so this is only for what brought the person here, such as signing in.
+    const [greeting] = useState(status);
+    const hasWaitingJobs = props.queue.waiting > 0;
+    // Keeps every card up to date, but doesn't read the S3 bucket each time once it is set up.
+    usePoll(15_000, () => ({
+        except: ['status', ...(props.bucket.is_set_up ? ['bucket'] : []), ...(props.cdn.is_set_up ? ['cdn'] : [])],
+        ...IGNORE_FAILURES,
+    }));
+    // While jobs wait or run, check often enough to show them finish.
+    const { start, stop } = usePoll(2_000, { only: ['queue'], ...IGNORE_FAILURES }, { autoStart: false });
+    useEffect(() => {
+        if (hasWaitingJobs) {
+            start();
+        } else {
+            stop();
+        }
+    }, [hasWaitingJobs, start, stop]);
     const commit = props.build?.commit?.slice(0, 12);
 
     return (
@@ -437,17 +513,17 @@ export default function Demo(props: Props) {
                         {props.signed_in_as && (
                             <div className="flex flex-wrap items-center gap-3 pt-2 text-sm">
                                 <span>Signed in as {props.signed_in_as}</span>
-                                <Button url="/logout">Sign out</Button>
+                                <Button action={{ label: 'Sign out', url: '/logout', opensPage: true }} />
                             </div>
                         )}
                     </header>
 
-                    {status && (
+                    {greeting && (
                         <p
                             role="status"
                             className="rounded-md bg-[#dbf5e7] px-4 py-2 text-sm text-[#14532d] dark:bg-[#14532d] dark:text-[#dbf5e7]"
                         >
-                            {status}
+                            {greeting}
                         </p>
                     )}
 
@@ -455,7 +531,7 @@ export default function Demo(props: Props) {
                         <Card title="Deployments">
                             <p>Commit: {commit ?? 'No build.json, so this is running locally'}</p>
                             <p>Built: {when(props.build?.built_at ?? null)}</p>
-                            <p>Deploy a new commit or Revert, then reload to see this change.</p>
+                            <p>Deploy a new commit or Revert, and this changes by itself within about 15 seconds.</p>
                         </Card>
 
                         <Card title="Environment and Domains">
@@ -465,7 +541,11 @@ export default function Demo(props: Props) {
                             <p>This request's host: {props.host ?? 'unknown'}</p>
                         </Card>
 
-                        <Card title="Database" actions={<Button url="/demo/visits">Add a row</Button>}>
+                        <Card
+                            title="Database"
+                            actions={[{ label: 'Add a row', url: '/demo/visits' }]}
+                            updates={['visits', 'last_visit_at']}
+                        >
                             <p>Rows added: {props.visits}</p>
                             <p>Last added: {when(props.last_visit_at)}</p>
                         </Card>
@@ -477,10 +557,9 @@ export default function Demo(props: Props) {
                         <Card
                             title="Storage Service (S3)"
                             actions={
-                                props.bucket.is_set_up ? (
-                                    <Button url="/demo/bucket-notes">Write a line</Button>
-                                ) : undefined
+                                props.bucket.is_set_up ? [{ label: 'Write a line', url: '/demo/bucket-notes' }] : []
                             }
+                            updates={['bucket']}
                         >
                             {props.bucket.is_set_up ? (
                                 <>
@@ -501,7 +580,10 @@ export default function Demo(props: Props) {
                             ) : (
                                 <>
                                     <p>Not set up.</p>
-                                    <p>Set up Storage on the Site's Storage page in the Console, then reload.</p>
+                                    <p>
+                                        Set up Storage on the Site's Storage page in the Console, and this card changes
+                                        by itself.
+                                    </p>
                                 </>
                             )}
                         </Card>
@@ -512,7 +594,11 @@ export default function Demo(props: Props) {
 
                         <RealtimeCard realtime={props.realtime} />
 
-                        <Card title="Local folder" actions={<Button url="/demo/storage-notes">Write a line</Button>}>
+                        <Card
+                            title="Local folder"
+                            actions={[{ label: 'Write a line', url: '/demo/storage-notes' }]}
+                            updates={['storage']}
+                        >
                             <p>Lines in the file: {props.storage.lines}</p>
                             <p>Last line: {props.storage.last_line ?? 'None yet'}</p>
                             <p>
@@ -523,14 +609,10 @@ export default function Demo(props: Props) {
 
                         <Card
                             title="Logs and requests"
-                            actions={
-                                <>
-                                    <Button url="/demo/log-entries">Write log lines</Button>
-                                    <Button url="/demo/failures" danger>
-                                        Fail a request
-                                    </Button>
-                                </>
-                            }
+                            actions={[
+                                { label: 'Write log lines', url: '/demo/log-entries' },
+                                { label: 'Fail a request', url: '/demo/failures', danger: true, opensPage: true },
+                            ]}
                         >
                             <p>Write an info, a warn and an error line, or answer one request with a 500.</p>
                             <p>Then look at the Site's Logs page.</p>
