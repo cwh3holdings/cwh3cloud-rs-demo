@@ -1,7 +1,10 @@
 use app::jobs::DemoJob;
+use app::mail::DemoEmail;
 use app::models::User;
 use laravel::db;
+use laravel::mail;
 use laravel::queue;
+use laravel::stream::TryStreamExt;
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
 
@@ -296,6 +299,125 @@ async fn the_bucket_button_writes_to_the_s3_disk(app: Application) -> laravel::R
     assert_eq!(summary.bucket.as_deref(), Some("demo-bucket"));
     assert_eq!(summary.lines, 1);
     assert!(summary.problem.is_none());
+
+    Ok(())
+}
+
+#[laravel::test(app = app_with_storage)]
+async fn the_cdn_card_says_the_cdn_is_not_set_up(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let disk = laravel::storage::fake("s3")?;
+
+    app.get("/")
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("cdn.is_set_up", false);
+    app.post("/demo/cdn-pictures")
+        .acting_as(&user)
+        .from("/")
+        .await
+        .assert_redirect_back();
+
+    assert!(pictures(&disk).await?.is_empty());
+
+    Ok(())
+}
+
+fn app_with_cdn() -> Application {
+    app::testing::configure()
+        .with_envs([
+            ("FILESYSTEM_DISK", "s3"),
+            ("AWS_BUCKET", "demo-bucket"),
+            ("AWS_URL", "https://cdn.example.com"),
+        ])
+        .create()
+}
+
+async fn pictures(disk: &laravel::storage::Disk) -> laravel::Result<Vec<String>> {
+    disk.files("public/demo").try_collect().await
+}
+
+#[laravel::test(app = app_with_cdn)]
+async fn the_cdn_button_replaces_the_picture_with_one_under_a_new_name(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let disk = laravel::storage::fake("s3")?;
+    app.freeze_second();
+
+    let mut published = Vec::new();
+    for _ in 0..2 {
+        app.post("/demo/cdn-pictures")
+            .acting_as(&user)
+            .from("/")
+            .await
+            .assert_redirect_back();
+        let pictures = pictures(&disk).await?;
+        assert_eq!(pictures.len(), 1, "only the newest picture is kept: {pictures:?}");
+        published.extend(pictures);
+        app.travel(5.seconds());
+    }
+    assert_ne!(published[0], published[1]);
+
+    app.get("/")
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("cdn.is_set_up", true)
+        .equals("cdn.base_url", "https://cdn.example.com");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_email_button_sends_nothing_until_email_is_set_up(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let mail = mail::fake();
+
+    app.get("/")
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("email.is_set_up", false);
+    app.post("/demo/emails")
+        .acting_as(&user)
+        .from("/")
+        .await
+        .assert_redirect_back();
+
+    mail.assert_nothing_sent();
+    app.assert_database_count("demo_events", 0).await;
+
+    Ok(())
+}
+
+fn app_with_email() -> Application {
+    app::testing::configure()
+        .with_envs([("MAIL_MAILER", "ses"), ("MAIL_FROM_ADDRESS", "noreply@example.com")])
+        .create()
+}
+
+#[laravel::test(app = app_with_email)]
+async fn the_email_button_emails_only_the_signed_in_person(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let mail = mail::fake();
+
+    app.post("/demo/emails")
+        .acting_as(&user)
+        .from("/")
+        .await
+        .assert_redirect_back();
+
+    mail.assert_sent_times::<DemoEmail>(1);
+    mail.assert_sent_where::<DemoEmail>(|sent| {
+        sent.has_to(&user.email) && sent.html().is_some_and(|html| html.contains("The Email Service works"))
+    });
+    app.get("/")
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("email.is_set_up", true)
+        .equals("email.from", "noreply@example.com")
+        .equals("email.sent", 1);
 
     Ok(())
 }

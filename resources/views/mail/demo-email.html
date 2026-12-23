@@ -1,0 +1,9 @@
+{% extends "laravel::mail.message" %}
+{% import "laravel::mail.components" as mail %}
+
+{% block content %}
+    <h1>The Email Service works</h1>
+    <p>Someone signed in with this address pressed "Email me" on the demo page at {{ sent_at }}.</p>
+
+    {{ mail.button("Open the demo", app_url) }}
+{% endblock %}
