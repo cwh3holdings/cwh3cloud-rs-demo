@@ -1,6 +1,6 @@
 use app::jobs::DemoJob;
 use app::mail::DemoEmail;
-use app::models::User;
+use app::models::{DemoEvent, DemoEventKind, User};
 use laravel::db;
 use laravel::mail;
 use laravel::queue;
@@ -418,6 +418,26 @@ async fn the_email_button_emails_only_the_signed_in_person(app: Application) -> 
         .equals("email.is_set_up", true)
         .equals("email.from", "noreply@example.com")
         .equals("email.sent", 1);
+
+    Ok(())
+}
+
+#[laravel::test(app = app_with_email)]
+async fn the_page_says_ses_is_in_its_sandbox_until_an_email_gets_through(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+
+    for (event, refused) in [
+        (DemoEventKind::EmailRefusedBySandbox, true),
+        (DemoEventKind::EmailSent, false),
+        (DemoEventKind::EmailRefusedBySandbox, true),
+    ] {
+        DemoEvent::record(event).await?;
+        app.get("/")
+            .acting_as(&user)
+            .await
+            .assert_inertia()
+            .equals("email.refused_by_sandbox", refused);
+    }
 
     Ok(())
 }

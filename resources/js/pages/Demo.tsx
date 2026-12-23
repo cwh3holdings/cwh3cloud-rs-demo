@@ -24,6 +24,14 @@ interface Cdn {
     problem: string | null;
 }
 
+interface Email {
+    is_set_up: boolean;
+    from: string;
+    sent: number;
+    last_sent_at: string | null;
+    refused_by_sandbox: boolean;
+}
+
 interface Props {
     signed_in_as: string | null;
     build: { commit: string | null; built_at: string | null } | null;
@@ -44,7 +52,7 @@ interface Props {
         problem: string | null;
     };
     cdn: Cdn;
-    email: { is_set_up: boolean; from: string; sent: number; last_sent_at: string | null };
+    email: Email;
 }
 
 interface Shared {
@@ -218,7 +226,7 @@ function CdnCard({ cdn }: { cdn: Cdn }) {
     );
 }
 
-function EmailCard({ email, to }: { email: Props['email']; to: string | null }) {
+function EmailCard({ email, to }: { email: Email; to: string | null }) {
     return (
         <Card
             title="Email Service (SES)"
@@ -226,11 +234,34 @@ function EmailCard({ email, to }: { email: Props['email']; to: string | null }) 
         >
             {email.is_set_up ? (
                 <>
+                    {email.refused_by_sandbox && (
+                        <div
+                            role="alert"
+                            className="mb-1 flex flex-col gap-1 rounded-md bg-amber-100 p-3 text-amber-900 dark:bg-amber-950 dark:text-amber-200"
+                        >
+                            <p className="font-medium">Amazon SES is still in its sandbox</p>
+                            <p>
+                                It refused the last email. Until AWS moves the account out of the sandbox, email only
+                                reaches addresses verified in SES.{' '}
+                                <a
+                                    href="https://docs.aws.amazon.com/ses/latest/dg/request-production-access.html"
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="underline"
+                                >
+                                    How to ask AWS
+                                </a>
+                            </p>
+                        </div>
+                    )}
                     <p>From: {email.from}</p>
                     <p>To: {to ?? 'the person signed in'}</p>
                     <p>Emails sent: {email.sent}</p>
                     <p>Last sent: {when(email.last_sent_at)}</p>
-                    <p>It only emails the address you signed in with.</p>
+                    <p>
+                        It only emails the address you signed in with. The Site's Email page in the Console says whether
+                        Amazon SES is in its sandbox.
+                    </p>
                 </>
             ) : (
                 <>
