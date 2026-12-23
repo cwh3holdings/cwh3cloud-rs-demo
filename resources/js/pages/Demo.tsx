@@ -1,5 +1,7 @@
 import { Head, router, usePage, usePoll } from '@inertiajs/react';
-import { useState, type ReactNode } from 'react';
+import Echo from 'laravel-echo';
+import Pusher from 'pusher-js';
+import { useEffect, useState, type ReactNode } from 'react';
 
 interface Scheduler {
     state: 'running' | 'stopped' | 'never_run';
@@ -32,6 +34,12 @@ interface Email {
     refused_by_sandbox: boolean;
 }
 
+interface Realtime {
+    is_set_up: boolean;
+    key: string | null;
+    endpoint: string | null;
+}
+
 interface Props {
     signed_in_as: string | null;
     build: { commit: string | null; built_at: string | null } | null;
@@ -53,6 +61,7 @@ interface Props {
     };
     cdn: Cdn;
     email: Email;
+    realtime: Realtime;
 }
 
 interface Shared {
@@ -273,6 +282,105 @@ function EmailCard({ email, to }: { email: Email; to: string | null }) {
     );
 }
 
+type LiveState = 'connecting' | 'connected' | 'lost' | 'refused';
+
+/** Keeps a WebSocket to the server's Reverb open, and counts the updates that arrive on it. */
+function useLiveUpdates(appKey: string, endpoint: string) {
+    const [state, setState] = useState<LiveState>('connecting');
+    const [received, setReceived] = useState(0);
+    const [lastSentAt, setLastSentAt] = useState<string | null>(null);
+
+    useEffect(() => {
+        const server = new URL(endpoint);
+        const isSecure = server.protocol === 'https:';
+        const port = Number(server.port) || (isSecure ? 443 : 80);
+        const echo = new Echo({
+            broadcaster: 'reverb',
+            Pusher,
+            key: appKey,
+            wsHost: server.hostname,
+            wsPort: port,
+            wssPort: port,
+            forceTLS: isSecure,
+            enabledTransports: ['ws', 'wss'],
+        });
+
+        echo.private('demo-updates')
+            .listen('.DemoUpdateSent', (update: { sent_at: string }) => {
+                setReceived((count) => count + 1);
+                setLastSentAt(update.sent_at);
+            })
+            .subscribed(() => setState('connected'))
+            .error(() => setState('refused'));
+        // Being connected isn't enough: updates only arrive once the app lets the page listen.
+        const stopWatching = echo.connector.onConnectionChange((status) => {
+            if (status !== 'connected') {
+                setState(status === 'connecting' ? 'connecting' : 'lost');
+            }
+        });
+
+        return () => {
+            stopWatching();
+            echo.disconnect();
+        };
+    }, [appKey, endpoint]);
+
+    return { state, received, lastSentAt };
+}
+
+function LiveUpdates({ appKey, endpoint }: { appKey: string; endpoint: string }) {
+    const { state, received, lastSentAt } = useLiveUpdates(appKey, endpoint);
+    const { tone, label, hint } = {
+        connecting: {
+            tone: 'neutral' as const,
+            label: 'Connecting',
+            hint: 'If this takes more than a few seconds, check that Realtime is on for this Site in the Console.',
+        },
+        connected: {
+            tone: 'good' as const,
+            label: 'Connected',
+            hint: 'Open this page in a second window and send an update. It shows up in both without a reload.',
+        },
+        lost: {
+            tone: 'bad' as const,
+            label: 'Not connected',
+            hint: 'The page keeps trying. If it stays like this, check that Realtime is on for this Site in the Console.',
+        },
+        refused: {
+            tone: 'bad' as const,
+            label: "Can't listen",
+            hint: "The app didn't let this page listen for updates. Reload the page, and sign in again if it asks.",
+        },
+    }[state];
+
+    return (
+        <>
+            <StateLabel tone={tone}>{label}</StateLabel>
+            <p>Updates received: {received}</p>
+            <p>Last sent: {when(lastSentAt)}</p>
+            <p>{hint}</p>
+        </>
+    );
+}
+
+function RealtimeCard({ realtime }: { realtime: Realtime }) {
+    return (
+        <Card
+            title="Realtime Service (Reverb)"
+            actions={realtime.is_set_up ? <Button url="/demo/live-updates">Send a live update</Button> : undefined}
+        >
+            {realtime.key && realtime.endpoint ? (
+                <LiveUpdates appKey={realtime.key} endpoint={realtime.endpoint} />
+            ) : (
+                <>
+                    <p>Not set up.</p>
+                    <p>Turn on Realtime on the Site's Realtime page in the Console, then reload.</p>
+                </>
+            )}
+        </Card>
+    );
+}
+
 function Card({ title, children, actions }: { title: string; children: ReactNode; actions?: ReactNode }) {
     return (
         <section className="flex flex-col gap-3 rounded-lg border border-[#19140035] p-5 dark:border-[#3E3E3A]">
@@ -401,6 +509,8 @@ export default function Demo(props: Props) {
                         <CdnCard cdn={props.cdn} />
 
                         <EmailCard email={props.email} to={props.signed_in_as} />
+
+                        <RealtimeCard realtime={props.realtime} />
 
                         <Card title="Local folder" actions={<Button url="/demo/storage-notes">Write a line</Button>}>
                             <p>Lines in the file: {props.storage.lines}</p>

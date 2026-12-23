@@ -1,6 +1,8 @@
+use app::events::DemoUpdateSent;
 use app::jobs::DemoJob;
 use app::mail::DemoEmail;
 use app::models::{DemoEvent, DemoEventKind, User};
+use laravel::broadcast;
 use laravel::db;
 use laravel::mail;
 use laravel::queue;
@@ -438,6 +440,105 @@ async fn the_page_says_ses_is_in_its_sandbox_until_an_email_gets_through(app: Ap
             .assert_inertia()
             .equals("email.refused_by_sandbox", refused);
     }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_realtime_button_sends_nothing_until_realtime_is_on(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let broadcasts = broadcast::fake();
+
+    app.get("/")
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("realtime.is_set_up", false);
+    app.post("/demo/live-updates")
+        .acting_as(&user)
+        .from("/")
+        .await
+        .assert_redirect_back();
+
+    broadcasts.assert_nothing_broadcasted();
+
+    Ok(())
+}
+
+fn app_with_realtime() -> Application {
+    app::testing::configure()
+        .with_envs([
+            ("BROADCAST_CONNECTION", "reverb"),
+            ("REVERB_APP_ID", "123456"),
+            ("REVERB_APP_KEY", "demo-reverb-key"),
+            ("REVERB_APP_SECRET", "demo-reverb-secret"),
+            // Nothing listens on this port.
+            ("REVERB_HOST", "127.0.0.1"),
+            ("REVERB_PORT", "9"),
+            ("REVERB_SCHEME", "http"),
+        ])
+        .create()
+}
+
+#[laravel::test(app = app_with_realtime)]
+async fn the_realtime_button_sends_an_update_on_the_private_channel(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let broadcasts = broadcast::fake();
+
+    app.post("/demo/live-updates")
+        .acting_as(&user)
+        .from("/")
+        .await
+        .assert_redirect_back();
+
+    broadcasts.assert_broadcasted_where::<DemoUpdateSent>(|event| {
+        event.channels == ["private-demo-updates"] && event.payload["sent_at"].is_string()
+    });
+
+    Ok(())
+}
+
+#[laravel::test(app = app_with_realtime)]
+async fn the_page_gives_the_browser_the_reverb_key_but_never_the_secret(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+
+    app.get("/")
+        .acting_as(&user)
+        .await
+        .assert_dont_see("demo-reverb-secret")
+        .assert_inertia()
+        .equals("realtime.is_set_up", true)
+        .equals("realtime.key", "demo-reverb-key")
+        .equals("realtime.endpoint", "http://127.0.0.1:9");
+
+    Ok(())
+}
+
+#[laravel::test(app = app_with_realtime)]
+async fn an_update_reverb_doesnt_take_is_explained(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+
+    app.post("/demo/live-updates")
+        .acting_as(&user)
+        .from("/")
+        .await
+        .assert_redirect_back()
+        .assert_session_has("status", "Couldn't send the live update. The Site's log says why.");
+
+    Ok(())
+}
+
+#[laravel::test(app = app_with_realtime)]
+async fn only_signed_in_people_can_listen_to_live_updates(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let listen = [("channel_name", "private-demo-updates"), ("socket_id", "123.456")];
+
+    app.post("/broadcasting/auth").form(listen).await.assert_forbidden();
+    app.post("/broadcasting/auth")
+        .form(listen)
+        .acting_as(&user)
+        .await
+        .assert_ok();
 
     Ok(())
 }

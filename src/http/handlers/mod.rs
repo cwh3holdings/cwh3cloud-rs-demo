@@ -4,6 +4,7 @@ pub mod demo_emails;
 pub mod demo_jobs;
 pub mod failures;
 pub mod home;
+pub mod live_updates;
 pub mod log_entries;
 pub mod passwords;
 pub mod sessions;

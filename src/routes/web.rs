@@ -5,7 +5,7 @@ use laravel::rate_limit::Limit;
 use serde_json::json;
 
 use crate::http::handlers::{
-    bucket_notes, cdn_pictures, demo_emails, demo_jobs, failures, home, log_entries, passwords, sessions,
+    bucket_notes, cdn_pictures, demo_emails, demo_jobs, failures, home, live_updates, log_entries, passwords, sessions,
     storage_notes, visits,
 };
 
@@ -47,6 +47,7 @@ fn demo(route: &mut Router) {
             route.post("/bucket-notes", bucket_notes::store);
             route.post("/cdn-pictures", cdn_pictures::store);
             route.post("/emails", demo_emails::store);
+            route.post("/live-updates", live_updates::store);
             route.post("/failures", failures::store);
         });
 }
