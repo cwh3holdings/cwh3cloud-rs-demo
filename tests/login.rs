@@ -52,6 +52,7 @@ async fn guests_cant_use_any_button(app: Application) {
         "/demo/bucket-notes",
         "/demo/cdn-pictures",
         "/demo/emails",
+        "/demo/live-updates",
         "/demo/failures",
     ] {
         app.post(button).await.assert_redirect_to("/login");

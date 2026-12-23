@@ -4,7 +4,7 @@ use laravel::prelude::*;
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::http::handlers::{bucket_notes, cdn_pictures, demo_emails, demo_jobs, storage_notes};
+use crate::http::handlers::{bucket_notes, cdn_pictures, demo_emails, demo_jobs, live_updates, storage_notes};
 use crate::models::{DemoEvent, DemoEventKind, User};
 
 /// What `build.json` in the live Release says about its Build.
@@ -64,6 +64,7 @@ pub async fn show(auth: Auth<User>, request: Request) -> laravel::Result<Page> {
             queue,
             storage,
             email,
+            realtime => live_updates::summary(),
             // Lazy, so the page's regular checks don't read the S3 bucket each time.
             bucket => inertia::lazy(async || bucket_notes::summary().await),
             cdn => inertia::lazy(async || cdn_pictures::summary().await),
