@@ -13,6 +13,8 @@ pub enum DemoEventKind {
     Heartbeat,
     /// A queued job ran to the end.
     JobSucceeded,
+    /// Amazon SES accepted an email from the demo page.
+    EmailSent,
 }
 
 #[model]

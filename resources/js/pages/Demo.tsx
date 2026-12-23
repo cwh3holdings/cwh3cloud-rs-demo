@@ -17,6 +17,13 @@ interface Queue {
     seconds_waiting: number | null;
 }
 
+interface Cdn {
+    is_set_up: boolean;
+    base_url: string | null;
+    picture_url: string | null;
+    problem: string | null;
+}
+
 interface Props {
     signed_in_as: string | null;
     build: { commit: string | null; built_at: string | null } | null;
@@ -36,6 +43,8 @@ interface Props {
         last_line: string | null;
         problem: string | null;
     };
+    cdn: Cdn;
+    email: { is_set_up: boolean; from: string; sent: number; last_sent_at: string | null };
 }
 
 interface Shared {
@@ -144,6 +153,90 @@ function SchedulerCard({ scheduler }: { scheduler: Scheduler }) {
                     It should run every minute. Check that the Scheduler is on for this Site in the Console. This page
                     only sees the runs, so it can't tell whether it was turned off or is failing.
                 </p>
+            )}
+        </Card>
+    );
+}
+
+function CdnPicture({ url }: { url: string }) {
+    const [failed, setFailed] = useState(false);
+
+    return (
+        <>
+            {failed ? (
+                <p className="text-red-700 dark:text-red-300">
+                    The picture is in the bucket, but your browser couldn't load it from the CDN.
+                </p>
+            ) : (
+                <img
+                    src={url}
+                    alt="Says that the CDN served it, and when it was published"
+                    width={320}
+                    height={120}
+                    className="my-1 h-auto max-w-full rounded-md"
+                    onError={() => setFailed(true)}
+                />
+            )}
+            <a href={url} target="_blank" rel="noreferrer" className="break-all underline">
+                {url}
+            </a>
+        </>
+    );
+}
+
+function CdnCard({ cdn }: { cdn: Cdn }) {
+    return (
+        <Card
+            title="CDN Service (CloudFront)"
+            actions={cdn.is_set_up ? <Button url="/demo/cdn-pictures">Publish a new picture</Button> : undefined}
+        >
+            {cdn.is_set_up ? (
+                <>
+                    <p>Address: {cdn.base_url}</p>
+                    {cdn.problem ? (
+                        <p className="text-red-700 dark:text-red-300">{cdn.problem}</p>
+                    ) : cdn.picture_url ? (
+                        <CdnPicture key={cdn.picture_url} url={cdn.picture_url} />
+                    ) : (
+                        <p>No picture yet. Publish one to see it load from the CDN.</p>
+                    )}
+                    <p>
+                        The CDN serves only the bucket's public/ folder. It keeps each file for a day, so every picture
+                        gets a new name.
+                    </p>
+                </>
+            ) : (
+                <>
+                    <p>Not set up.</p>
+                    <p>
+                        Set up the CDN on the Site's CDN page in the Console, then reload. It needs Storage to be set up
+                        first.
+                    </p>
+                </>
+            )}
+        </Card>
+    );
+}
+
+function EmailCard({ email, to }: { email: Props['email']; to: string | null }) {
+    return (
+        <Card
+            title="Email Service (SES)"
+            actions={email.is_set_up ? <Button url="/demo/emails">Email me</Button> : undefined}
+        >
+            {email.is_set_up ? (
+                <>
+                    <p>From: {email.from}</p>
+                    <p>To: {to ?? 'the person signed in'}</p>
+                    <p>Emails sent: {email.sent}</p>
+                    <p>Last sent: {when(email.last_sent_at)}</p>
+                    <p>It only emails the address you signed in with.</p>
+                </>
+            ) : (
+                <>
+                    <p>Not set up.</p>
+                    <p>Set up Email on the Site's Email page in the Console, then reload.</p>
+                </>
             )}
         </Card>
     );
@@ -273,6 +366,10 @@ export default function Demo(props: Props) {
                                 </>
                             )}
                         </Card>
+
+                        <CdnCard cdn={props.cdn} />
+
+                        <EmailCard email={props.email} to={props.signed_in_as} />
 
                         <Card title="Local folder" actions={<Button url="/demo/storage-notes">Write a line</Button>}>
                             <p>Lines in the file: {props.storage.lines}</p>
